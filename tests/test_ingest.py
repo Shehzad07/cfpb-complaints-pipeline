@@ -54,3 +54,21 @@ def test_save_bronze_writes_file_and_leaves_no_tmp_file(tmp_path, monkeypatch):
     assert path.suffix == ".json"
     assert json.loads(path.read_text(encoding="utf-8")) == records
     assert list(tmp_path.rglob("*.tmp")) == []
+
+
+def test_fetch_all_follow_the_cursor_and_stop_on_empty_page(monkeypatch):
+    # 1. fake API page 1 has 2 hits, page 2 has 1 hit, page 3 is empty
+    # 2. fetch all must pass the last hit's sort value as the cursor each time
+    # 3. it must stop on the empty page and return every record in order
+    pages = [
+        [
+            {"_source": {"complaint_id": "1"}, "sort": [100, "a"]},
+            {"_source": {"complaint_id": "2"}, "sort": [200, "b"]},
+        ],
+        [{"_source": {"complaint_id": "3"}, "sort": [300, "c"]}],
+        [],
+    ]
+    cursor_seen = []
+
+    def fake_fetch_page(session, size, date_min, date_max, cursor=None):
+        cursors
