@@ -1,4 +1,5 @@
 # CFPB Consumer Complaints Pipeline
+![tests](https://github.com/Shehzad07/cfpb-complaints-pipeline/actions/workflows/tests.yml/badge.svg)
 
 An **incremental batch data pipeline** that pulls consumer complaints from the public [CFPB Consumer Complaint Database API](https://cfpb.github.io/ccdb5-api/) and loads only what is new on every run.
 
