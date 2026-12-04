@@ -4,7 +4,7 @@ An **incremental batch data pipeline** that pulls consumer complaints from the p
 
 I built this project to learn how production data pipelines behave over time: what happens when they run daily, when an API fails, when records arrive late, when one day holds tens of thousands of rows, or when the same job runs twice.
 
-> **Status:** work in progress. Bronze (raw ingestion), silver (cleaned and deduplicated), and gold (summary tables) are built and run end to end. Tests and orchestration are next. See the [Roadmap](#roadmap).
+> **Status:** > **Status:** work in progress. Bronze (raw ingestion), silver (cleaned and deduplicated), gold (summary tables), and unit tests are in place and run end to end. Orchestration is next. See the [Roadmap](#roadmap).
 
 ---
 
@@ -149,6 +149,19 @@ On the very first run there is no watermark, so the script loads yesterday and t
 
 Run the pipeline a second time. Ingestion creates a **new** bronze file and never moves the watermark backwards. Silver and gold must report no new rows and the same counts.
 
+## Running the tests
+
+```bash
+python -m pytest -q
+```
+
+The 8 tests use temporary folders and fake data, so they never touch real data or the network. They cover:
+- watermark save and load, and newest-date parsing
+- atomic bronze writes (no leftover temp files)
+- cursor paging and the `max_records` cap, with a fake API
+- silver deduplication, newest-version-wins, and idempotent re-runs
+- gold summary tables
+
 ### Example output
 
 Ingestion, first run and an immediate second run (earlier version with a 1-day lookback):
@@ -214,7 +227,6 @@ The smallest counts are at the end, because the newest days are not fully publis
 - The whole ingestion run is held in memory and written as one JSON file. This is fine for hundreds of thousands of rows but would need streaming to disk for much larger loads.
 - A corrupted state file currently raises an error instead of being treated as a first run. This is deliberate for now (fail loudly), and I may change it.
 - There is no scheduler yet, and a GitHub Codespace cannot act as one because it stops when idle. Runs are started manually.
-- There are no automated tests yet.
 
 ## Roadmap
 
@@ -225,7 +237,7 @@ The smallest counts are at the end, because the newest days are not fully publis
 - [x] Measure publication lag and set the lookback window from real data
 - [x] Silver layer: clean, type, and deduplicate by `complaint_id` using an upsert — 85,037 bronze rows reduced to 52,817 unique complaints.
 - [x] Gold layer: daily volume, top companies, top issues, timely-response rate
-- [ ] Unit tests with `pytest` (watermark, paging with a fake API, silver idempotency, gold)
+- [X] Unit tests with `pytest` (watermark, paging with a fake API, silver idempotency, gold)
 - [ ] Airflow DAG running ingest, silver, and gold daily
 - [ ] Silver: process only new bronze files
 - [ ] Bronze retention or Parquet compression
