@@ -5,7 +5,7 @@ An **incremental batch data pipeline** that pulls consumer complaints from the p
 
 I built this project to learn how production data pipelines behave over time: what happens when they run daily, when an API fails, when records arrive late, when one day holds tens of thousands of rows, or when the same job runs twice.
 
-> **Status:** > **Status:** work in progress. Bronze (raw ingestion), silver (cleaned and deduplicated), gold (summary tables), and unit tests are in place and run end to end. Orchestration is next. See the [Roadmap](#roadmap).
+> **Status:** work in progress. Bronze (raw ingestion), silver (cleaned and deduplicated), gold (summary tables), and unit tests are in place and run end to end. Orchestration is next. See the [Roadmap](#roadmap).
 
 ---
 
