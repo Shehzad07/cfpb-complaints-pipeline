@@ -5,7 +5,7 @@ An **incremental batch data pipeline** that pulls consumer complaints from the p
 
 I built this project to learn how production data pipelines behave over time: what happens when they run daily, when an API fails, when records arrive late, when one day holds tens of thousands of rows, or when the same job runs twice.
 
-> **Status:** work in progress. Bronze (raw ingestion), silver (cleaned and deduplicated), gold (summary tables), and unit tests are in place and run end to end. Orchestration is next. See the [Roadmap](#roadmap).
+> **Status:** active portfolio project. Bronze (incremental ingestion), silver (cleaned and deduplicated), gold (summary tables), unit tests, and Apache Airflow orchestration are in place and run end to end. See the [Roadmap](#roadmap).
 
 ---
 
@@ -83,6 +83,11 @@ This is keyset pagination: instead of "skip N rows" it says "give me everything 
 
 ```
 cfpb-complaints-pipeline/
+├── .github/workflows/         # GitHub Actions CI (pytest)
+├── dags/
+│   └── cfpb_pipeline_dag.py   # Airflow DAG (ingest -> silver -> gold)
+├── docs/
+│   └── airflow_dag_run.png    # Airflow DAG run screenshot
 ├── scripts/
 │   ├── cfpb_ingest.py         # incremental ingestion (bronze)
 │   ├── silver.py              # clean + deduplicate (silver)
@@ -91,12 +96,13 @@ cfpb-complaints-pipeline/
 │   ├── data/bronze/           # raw JSON files (generated, not committed)
 │   ├── data/warehouse.duckdb  # silver + gold tables (generated, not committed)
 │   └── state/                 # watermark file (generated, not committed)
-├── tests/                     # pytest tests (planned)
-├── dags/                      # Airflow DAGs (planned)
-├── dbt/                       # dbt models (planned)
-├── config/
+├── tests/                     # pytest unit tests
+├── Notebooks/                 # exploratory notebooks
+├── airflow_env.sh             # Airflow environment variables
 ├── docker-compose.yml         # Postgres service (in progress)
+├── pytest.ini                 # pytest configuration
 ├── requirements.txt
+├── LICENSE
 └── README.md
 ```
 
@@ -106,7 +112,9 @@ Generated data and state files are excluded with `.gitignore`.
 
 - **Python 3.14** (run in a GitHub Codespace): `requests`, `urllib3` (retry), `argparse`, `logging`, `pathlib`
 - **DuckDB**: silver and gold tables
-- **Planned:** pytest, Apache Airflow, Docker, dbt or Postgres
+- **pytest**: unit tests for watermark state, cursor paging, silver deduplication, and gold tables
+- **Apache Airflow 3**: daily DAG orchestration (`ingest >> silver >> gold`)
+- **Planned:** Docker Compose (Postgres + Airflow), dbt, data quality checks
 
 ## Getting started
 
@@ -205,6 +213,22 @@ date_received  complaints
 
 The smallest counts are at the end, because the newest days are not fully published yet (see below). The 14th and 15th were a weekend, so their lower counts are probably real quiet days.
 
+## Orchestration (Airflow)
+
+An Airflow DAG (`dags/cfpb_pipeline_dag.py`) runs the pipeline in order: `ingest`, then `silver`, then `gold`. It has a daily schedule, `catchup=False`, and 2 retries per task. Retries are safe because every step is idempotent.
+
+![Airflow DAG run](docs/airflow_dag_run.png)
+
+To run it locally:
+```bash
+python -m venv .venv-airflow && source .venv-airflow/bin/activate
+# install Airflow with the constraints file for your Python version (see the Airflow docs)
+source airflow_env.sh
+airflow standalone
+```
+
+Limitation: this runs locally in standalone mode, with a SQLite metadata database. A Codespace stops when idle, so scheduled runs only happen while it is running. It is not a production deployment.
+
 ## Things I learned while building this
 
 - **Read the API docs for every parameter.** My first requests returned `{"detail": "Not found."}`. The docs say that sending a `format` parameter turns the request into an export and ignores `frm`/`size`, so I removed it.
@@ -227,7 +251,7 @@ The smallest counts are at the end, because the newest days are not fully publis
 - `size=1000` is not in the API's published definition, so it could stop working without notice.
 - The whole ingestion run is held in memory and written as one JSON file. This is fine for hundreds of thousands of rows but would need streaming to disk for much larger loads.
 - A corrupted state file currently raises an error instead of being treated as a first run. This is deliberate for now (fail loudly), and I may change it.
-- There is no scheduler yet, and a GitHub Codespace cannot act as one because it stops when idle. Runs are started manually.
+- **Local-only scheduler:** Orchestration runs via local Airflow standalone (SQLite metadata), and a GitHub Codespace stops when idle, so scheduled runs only execute while the environment is active.
 
 ## Roadmap
 
@@ -238,8 +262,8 @@ The smallest counts are at the end, because the newest days are not fully publis
 - [x] Measure publication lag and set the lookback window from real data
 - [x] Silver layer: clean, type, and deduplicate by `complaint_id` using an upsert — 85,037 bronze rows reduced to 52,817 unique complaints.
 - [x] Gold layer: daily volume, top companies, top issues, timely-response rate
-- [X] Unit tests with `pytest` (watermark, paging with a fake API, silver idempotency, gold)
-- [ ] Airflow DAG running ingest, silver, and gold daily
+- [x] Unit tests with `pytest` (watermark, paging with a fake API, silver idempotency, gold)
+- [x] Airflow DAG running ingest, silver, and gold daily
 - [ ] Silver: process only new bronze files
 - [ ] Bronze retention or Parquet compression
 - [ ] Docker Compose setup for Postgres and Airflow
