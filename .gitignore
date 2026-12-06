@@ -12,3 +12,7 @@ dbt/logs/
 .DS_Store
 include/data/
 include/state/
+.airflow/
+.venv/
+.venv-airflow/
+airflow_home/
