@@ -1,9 +1,10 @@
+from pathlib import Path
 from datetime import datetime, timedelta
 
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import DAG
 
-PROJECT_DIR = "/workspaces/cfpb-complaints-pipeline"
+PROJECT_DIR = str(Path(__file__).resolve().parents[1])
 PYTHON = f"{PROJECT_DIR}/.venv/bin/python"
 
 with DAG(
