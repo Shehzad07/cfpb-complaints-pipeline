@@ -33,11 +33,10 @@ Bronze   raw JSON, one NEW file per run (append-only)
    |
    |  3. update watermark ONLY after the file is safely written
    v
-
-Silver 4. cleaned, typed, one row per complaint_id (upsert)
+Silver   cleaned, typed, one row per complaint_id (upsert into DuckDB)
    |
    v
-Gold   5. aggregates for analysis
+Gold     summary tables: daily volume, top companies, top issues, timely-response rate
 ```
 
 ### Key design decisions
@@ -110,7 +109,7 @@ Generated data and state files are excluded with `.gitignore`.
 
 ## Tech stack
 
-- **Python 3.14** (run in a GitHub Codespace): `requests`, `urllib3` (retry), `argparse`, `logging`, `pathlib`
+- **Python** (tested on 3.12 and 3.14): `requests`, `urllib3` (retry), `argparse`, `logging`, `pathlib`
 - **DuckDB**: silver and gold tables
 - **pytest**: unit tests for watermark state, cursor paging, silver deduplication, and gold tables
 - **Apache Airflow 3**: daily DAG orchestration (`ingest >> silver >> gold`)
@@ -158,20 +157,7 @@ On the very first run there is no watermark, so the script loads yesterday and t
 
 Run the pipeline a second time. Ingestion creates a **new** bronze file and never moves the watermark backwards. Silver and gold must report no new rows and the same counts.
 
-## Running the tests
-
-```bash
-python -m pytest -q
-```
-
-The 8 tests use temporary folders and fake data, so they never touch real data or the network. They cover:
-- watermark save and load, and newest-date parsing
-- atomic bronze writes (no leftover temp files)
-- cursor paging and the `max_records` cap, with a fake API
-- silver deduplication, newest-version-wins, and idempotent re-runs
-- gold summary tables
-
-### Example output
+## Example output
 
 Ingestion, first run and an immediate second run (earlier version with a 1-day lookback):
 
@@ -198,6 +184,14 @@ Silver rows: before=52817 after=52817 (new=0)    <- the second run changes nothi
 ```
 
 Bronze held 85,037 rows, of which 52,817 were unique complaints. Silver matches that unique count exactly.
+A 7-day window (watermark 2026-11-27, 5-day lookback) in one run:
+
+```
+Fetched 65673 records so far...
+Saved 65673 records to include/data/bronze/ingest_date=2026-11-28/run_20261128T065854.json
+```
+
+No "Watermark moved" line appeared, because no complaint dated after 2026-11-27 had been published yet.
 
 Gold, `complaints_per_day` for the first days of the data:
 
@@ -213,16 +207,38 @@ date_received  complaints
 
 The smallest counts are at the end, because the newest days are not fully published yet (see below). The 14th and 15th were a weekend, so their lower counts are probably real quiet days.
 
+
+## Running the tests
+
+```bash
+python -m pytest -q
+```
+
+The 8 tests use temporary folders and fake data, so they never touch real data or the network. They cover:
+- watermark save and load, and newest-date parsing
+- atomic bronze writes (no leftover temp files)
+- cursor paging and the `max_records` cap, with a fake API
+- silver deduplication, newest-version-wins, and idempotent re-runs
+- gold summary tables
+
+GitHub Actions runs the same tests on every push (see the badge at the top).
+
+
 ## Orchestration (Airflow)
 
 An Airflow DAG (`dags/cfpb_pipeline_dag.py`) runs the pipeline in order: `ingest`, then `silver`, then `gold`. It has a daily schedule, `catchup=False`, and 2 retries per task. Retries are safe because every step is idempotent.
 
 ![Airflow DAG run](docs/airflow_dag_run.png)
 
-To run it locally:
+Airflow is installed in its own environment (`.venv-airflow`) because it pins many dependency versions, so it is not in `requirements.txt`.
+
 ```bash
-python -m venv .venv-airflow && source .venv-airflow/bin/activate
-# install Airflow with the constraints file for your Python version (see the Airflow docs)
+python -m venv .venv-airflow
+source .venv-airflow/bin/activate
+AIRFLOW_VERSION=3.4.0   # use the version you installed (check: airflow version)
+PYTHON_VERSION="$(python --version | cut -d ' ' -f 2 | cut -d '.' -f 1-2)"
+pip install "apache-airflow==${AIRFLOW_VERSION}" \
+  --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
 source airflow_env.sh
 airflow standalone
 ```
