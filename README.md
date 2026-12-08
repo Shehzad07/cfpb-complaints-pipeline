@@ -155,7 +155,7 @@ On the very first run there is no watermark, so the script loads yesterday and t
 - State: `include/state/cfpb_state.json`
 - Tables: `include/data/warehouse.duckdb` (`silver.complaints` and the `gold.*` tables)
 
-Run the pipeline a second time. Ingestion creates a **new** bronze file and never moves the watermark backwards. Silver and gold must report no new rows and the same counts.
+Run the pipeline a second time. Ingestion creates a **new** bronze file and never moves the watermark backwards. If no new complaints were published in between, silver reports `new=0` and the gold tables are rebuilt with the same row counts.
 
 ## Example output
 
@@ -184,6 +184,7 @@ Silver rows: before=52817 after=52817 (new=0)    <- the second run changes nothi
 ```
 
 Bronze held 85,037 rows, of which 52,817 were unique complaints. Silver matches that unique count exactly.
+
 A 7-day window (watermark 2026-11-27, 5-day lookback) in one run:
 
 ```
