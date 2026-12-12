@@ -262,6 +262,8 @@ GitHub Actions runs the same tests on every push (see the badge at the top).
 
 An Airflow DAG (`dags/cfpb_pipeline_dag.py`) runs the pipeline in order: `ingest >> silver >> dbt_build`. It has a daily schedule, `catchup=False`, and 2 retries per task (`retries=0` on `dbt_build`). Retries are safe because every step is idempotent.
 
+![Airflow DAG run](docs/airflow_dbt_graph.png)
+
 Airflow is installed in its own environment (`.venv-airflow`) because it pins many dependency versions, so it is not in `requirements.txt`.
 
 ```bash
@@ -273,11 +275,9 @@ pip install "apache-airflow==${AIRFLOW_VERSION}" \
   --constraint "[https://raw.githubusercontent.com/apache/airflow/constraints-$](https://raw.githubusercontent.com/apache/airflow/constraints-$){AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
 source airflow_env.sh
 airflow standalone
-
 ```
 
 Limitation: this runs locally in standalone mode, with a SQLite metadata database. A Codespace stops when idle, so scheduled runs only happen while it is running. It is not a production deployment.
-
 ## Things I learned while building this
 
 * **Read the API docs for every parameter.** My first requests returned `{"detail": "Not found."}`. The docs say that sending a `format` parameter turns the request into an export and ignores `frm`/`size`, so I removed it.
