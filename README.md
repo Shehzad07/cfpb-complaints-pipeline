@@ -1,4 +1,3 @@
-```markdown
 # CFPB Consumer Complaints Pipeline
 ![tests](https://github.com/Shehzad07/cfpb-complaints-pipeline/actions/workflows/tests.yml/badge.svg)
 
@@ -8,7 +7,7 @@ I built this project to learn how production data pipelines behave over time: wh
 
 > **Status:** active portfolio project. Bronze (incremental ingestion), silver (cleaned and deduplicated), gold (summary tables), unit tests, and Apache Airflow orchestration are in place and run end to end. See the [Roadmap](#roadmap).
 
----
+
 
 ## The problem
 
