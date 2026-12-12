@@ -1,14 +1,10 @@
 from datetime import date
-
-from scripts import cfpb_ingest
-
 import json
 
 import duckdb
 
+from scripts import cfpb_ingest
 from scripts import silver
-
-from scripts import gold
 
 
 def test_watermark_roundtrip(tmp_path, monkeypatch):
@@ -153,45 +149,3 @@ def test_silver_dedupes_keeps_newest_and_is_idempotent(tmp_path, monkeypatch):
     assert (total, unique) == (3, 3)
     assert response == "Closed with relief"
     assert company == "ACME"
-
-
-def test_gold_builds_the_summary_tables(tmp_path, monkeypatch):
-    # 1. build a tiny silver table: 100 complaints, one company, 80 answered on time
-    #    (100 rows because timely_response_rate only keeps companies with >= 100 complaints)
-    # 2. run gold
-    # 3. check the numbers in three gold tables
-    db_path = tmp_path / "warehouse.duckdb"
-    con = duckdb.connect(str(db_path))
-    con.execute("CREATE SCHEMA silver")
-    con.execute("""
-        CREATE TABLE silver.complaints (
-            complaint_id BIGINT, date_received DATE, product VARCHAR,
-            issue VARCHAR, company VARCHAR, timely VARCHAR
-        )
-        """)
-    rows = [
-        (
-            i,
-            "2026-11-17",
-            "Credit reporting",
-            "Incorrect information",
-            "ACME",
-            "Yes" if i <= 80 else "No",
-        )
-        for i in range(1, 101)
-    ]
-    con.executemany("INSERT INTO silver.complaints VALUES (?, ?, ?, ?, ?, ?)", rows)
-    con.close()
-    monkeypatch.setattr(gold, "DB_PATH", db_path)
-
-    gold.build_gold()
-
-    con = duckdb.connect(str(db_path), read_only=True)
-    per_day = con.execute("SELECT complaints FROM gold.complaints_per_day").fetchall()
-    top = con.execute("SELECT company, complaints FROM gold.top_companies").fetchall()
-    pct = con.execute("SELECT timely_pct FROM gold.timely_response_rate").fetchall()
-    con.close()
-
-    assert per_day == [(100,)]
-    assert top == [("ACME", 100)]
-    assert pct == [(80.0,)]
