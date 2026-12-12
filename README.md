@@ -5,7 +5,7 @@ An **incremental batch data pipeline** that pulls consumer complaints from the p
 
 I built this project to learn how production data pipelines behave over time: what happens when they run daily, when an API fails, when records arrive late, when one day holds tens of thousands of rows, or when the same job runs twice.
 
-> **Status:** active portfolio project. Bronze (incremental ingestion), silver (cleaned and deduplicated), gold (summary tables), unit tests, and Apache Airflow orchestration are in place and run end to end. See the [Roadmap](#roadmap).
+> **Status:** active portfolio project. Bronze (incremental ingestion), silver (cleaned and deduplicated), gold (dbt models with data tests), unit tests, and Apache Airflow orchestration run end to end. See the [Roadmap](#roadmap).
 
 
 
@@ -59,7 +59,7 @@ Gold     summary tables: daily volume, top companies, top issues, timely-respons
 | **Safe watermark update** | Moved only after the bronze file is saved, and never backwards | A failed run cannot silently skip data |
 | **Backfill** | `--backfill-from YYYY-MM-DD` ignores the watermark | Lets me reload history without changing code |
 | **Silver upsert** | `INSERT OR REPLACE` on a `complaint_id` primary key, keeping the newest bronze version of each complaint | Re-runs never create duplicates, and updated complaints replace old ones |
-| **Gold rebuild** | Each gold table is rebuilt in full from silver (`CREATE OR REPLACE`) | Safe to repeat, and gold never drifts from silver |
+| **Gold as dbt models** | Gold tables are dbt models rebuilt in full from silver. `dbt build` tests silver first, and if a test fails, gold is not rebuilt | Bad silver data cannot silently reach the gold tables |
 
 ### How paging works
 
@@ -99,7 +99,7 @@ cfpb-complaints-pipeline/
 │   ├── dbt_project.yml        # dbt project configuration
 │   └── profiles.yml           # DuckDB connection profile
 ├── docs/
-│   ├── airflow_dag_run.png    # Airflow DAG run screenshot
+│   ├── airflow_dbt_graph.png    # Airflow DAG run screenshot
 │   └── dbt_bad_data_test.png  # dbt test failure screenshot on bad data
 ├── scripts/
 │   ├── cfpb_ingest.py         # incremental ingestion (bronze)
@@ -111,7 +111,7 @@ cfpb-complaints-pipeline/
 ├── tests/                     # pytest unit tests
 ├── Notebooks/                 # exploratory notebooks
 ├── airflow_env.sh             # Airflow environment variables
-├── docker-compose.yml         # Postgres service (in progress)
+├── docker-compose.yml         # optional Postgres service (not used by the pipeline yet)
 ├── pytest.ini                 # pytest configuration
 ├── requirements.txt
 ├── LICENSE
@@ -135,12 +135,14 @@ Generated data and state files are excluded with `.gitignore`.
 ### 1. Clone and install
 
 ```bash
-git clone [https://github.com/Shehzad07/cfpb-complaints-pipeline.git](https://github.com/Shehzad07/cfpb-complaints-pipeline.git)
+git clone https://github.com/Shehzad07/cfpb-complaints-pipeline.git
 cd cfpb-complaints-pipeline
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-
+python -m venv .venv-dbt
+source .venv-dbt/bin/activate
+pip install dbt-duckdb
 ```
 
 ### 2. Run the full pipeline
@@ -234,8 +236,8 @@ The smallest counts are at the end, because the newest days are not fully publis
 
 Data tests run via `dbt build --project-dir dbt --profiles-dir dbt`:
 
-* **`unique` and `not_null` on `complaint_id**`: ensures every complaint identifier is present and unique.
-* **Accepted values for `timely**`: checks that `timely` contains only expected values (`Yes` / `No`).
+* **`unique` and `not_null` on `complaint_id`**: ensures every complaint identifier is present and unique.
+* **Accepted values for `timely`**: checks that `timely` contains only expected values (`Yes` / `No`).
 * **Gold-to-silver reconciliation**: verifies that gold complaint totals match `silver.complaints`.
 * **Percentage range check**: ensures timely response percentages stay between `0` and `100`.
 * **No-future-dates check**: checks that complaint dates do not contain future dates.
@@ -272,7 +274,7 @@ source .venv-airflow/bin/activate
 AIRFLOW_VERSION=3.4.0   # use the version you installed (check: airflow version)
 PYTHON_VERSION="$(python --version | cut -d ' ' -f 2 | cut -d '.' -f 1-2)"
 pip install "apache-airflow==${AIRFLOW_VERSION}" \
-  --constraint "[https://raw.githubusercontent.com/apache/airflow/constraints-$](https://raw.githubusercontent.com/apache/airflow/constraints-$){AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+  --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
 source airflow_env.sh
 airflow standalone
 ```
@@ -287,6 +289,10 @@ Limitation: this runs locally in standalone mode, with a SQLite metadata databas
 * **A moved watermark does not mean that day is complete.** The watermark advances as soon as one complaint for a new date exists, while the rest of that day is still being published. Completeness comes from the lookback, not from the watermark.
 * **`date_received_max` is exclusive**, so to include today's complaints the end date must be tomorrow.
 * **Order of operations matters.** Saving the data first and updating the watermark second is what makes a failed run safe to repeat.
+* **DuckDB allows one writer at a time.** Silver processing and dbt write to the same DuckDB file, so they must run in sequence rather than simultaneously.
+* **dbt runs source tests before models.** If source tests fail, gold models stop rebuilding and the previous gold data stays in place.
+* **A failed data test won't fix itself.** The `dbt_build` task uses `retries=0` because automatically retrying a failed data-quality test will not resolve the underlying problem.
+* **The CFPB API reports its license as CC0.** I verified the `_meta.license` field in the API specification and the documented response value is `CC0`.
 * **Paths are relative, so scripts must run from the repo root.** Running a script from inside `scripts/` created a second `include/` folder.
 * **Mocked tests can hide real API problems.** Testing against the live API is a separate step from unit testing the logic.
 
@@ -327,7 +333,3 @@ Limitation: this runs locally in standalone mode, with a SQLite metadata databas
 ## Author
 
 **Shehzad** · [GitHub](https://github.com/Shehzad07)
-
-```
-
-```
