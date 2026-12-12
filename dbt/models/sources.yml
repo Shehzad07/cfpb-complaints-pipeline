@@ -1,0 +1,23 @@
+version: 2
+
+sources:
+  - name: silver
+    schema: silver
+    description: Cleaned, deduplicated complaints written by scripts/silver.py
+    tables:
+      - name: complaints
+        columns:
+          - name: complaint_id
+            description: One row per complaint
+            data_tests:
+              - unique
+              - not_null
+          - name: date_received
+            data_tests:
+              - not_null
+          - name: timely
+            description: Whether the company responded on time
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ["Yes", "No"]

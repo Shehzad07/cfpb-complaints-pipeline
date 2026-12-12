@@ -1,0 +1,18 @@
+name: cfpb_dbt
+version: "1.0.0"
+config-version: 2
+profile: cfpb_dbt
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  min_complaints: 100   # companies with fewer complaints are left out of timely_response_rate
+
+models:
+  cfpb_dbt:
+    gold:
+      +materialized: table
+      +schema: gold

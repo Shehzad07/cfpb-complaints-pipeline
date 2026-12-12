@@ -1,0 +1,9 @@
+cfpb_dbt:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Relative to the folder you run dbt from (the repo root).
+      path: "{{ env_var('DUCKDB_PATH', 'include/data/warehouse.duckdb') }}"
+      schema: main
+      threads: 1   # DuckDB allows one writer at a time

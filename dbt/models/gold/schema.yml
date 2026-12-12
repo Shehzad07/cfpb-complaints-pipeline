@@ -1,0 +1,42 @@
+version: 2
+
+models:
+  - name: complaints_per_day
+    description: Complaints received per day
+    columns:
+      - name: date_received
+        data_tests:
+          - unique
+          - not_null
+      - name: complaints
+        data_tests:
+          - not_null
+
+  - name: top_companies
+    description: Complaint counts per company
+    columns:
+      - name: company
+        data_tests:
+          - unique
+          - not_null
+      - name: complaints
+        data_tests:
+          - not_null
+
+  - name: top_issues
+    description: Complaint counts per product and issue
+    columns:
+      - name: complaints
+        data_tests:
+          - not_null
+
+  - name: timely_response_rate
+    description: Timely-response percentage per company (companies above the minimum size only)
+    columns:
+      - name: company
+        data_tests:
+          - unique
+          - not_null
+      - name: timely_pct
+        data_tests:
+          - not_null
