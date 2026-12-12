@@ -6,7 +6,7 @@ An **incremental batch data pipeline** that pulls consumer complaints from the p
 
 I built this project to learn how production data pipelines behave over time: what happens when they run daily, when an API fails, when records arrive late, when one day holds tens of thousands of rows, or when the same job runs twice.
 
-> **Status:** active portfolio project. Bronze (incremental ingestion), silver (cleaned and deduplicated), gold (dbt models + data tests), unit tests, and Apache Airflow orchestration are in place and run end to end. See the [Roadmap](#roadmap).
+> **Status:** active portfolio project. Bronze (incremental ingestion), silver (cleaned and deduplicated), gold (summary tables), unit tests, and Apache Airflow orchestration are in place and run end to end. See the [Roadmap](#roadmap).
 
 ---
 
@@ -39,7 +39,7 @@ v
 Silver   cleaned, typed, one row per complaint_id (upsert into DuckDB)
 |
 v
-Gold     dbt models + tests: daily volume, top companies, top issues, timely-response rate
+Gold     summary tables: daily volume, top companies, top issues, timely-response rate
 
 ```
 
@@ -60,7 +60,7 @@ Gold     dbt models + tests: daily volume, top companies, top issues, timely-res
 | **Safe watermark update** | Moved only after the bronze file is saved, and never backwards | A failed run cannot silently skip data |
 | **Backfill** | `--backfill-from YYYY-MM-DD` ignores the watermark | Lets me reload history without changing code |
 | **Silver upsert** | `INSERT OR REPLACE` on a `complaint_id` primary key, keeping the newest bronze version of each complaint | Re-runs never create duplicates, and updated complaints replace old ones |
-| **Gold dbt build** | Gold models and data tests are built and verified via `dbt build` | Safe to repeat, version-controlled, and gold never drifts from silver |
+| **Gold rebuild** | Each gold table is rebuilt in full from silver (`CREATE OR REPLACE`) | Safe to repeat, and gold never drifts from silver |
 
 ### How paging works
 
@@ -126,7 +126,7 @@ Generated data and state files are excluded with `.gitignore`.
 
 - **Python** (tested on 3.12 and 3.14): `requests`, `urllib3` (retry), `argparse`, `logging`, `pathlib`
 - **DuckDB**: silver and gold tables
-- **dbt (`dbt-duckdb`)**: gold models and automated data quality tests
+- **dbt (`dbt-duckdb`)**: gold models and data tests
 - **pytest**: unit tests for watermark state, cursor paging, and silver deduplication
 - **Apache Airflow 3**: daily DAG orchestration (`ingest >> silver >> dbt_build`)
 - **Planned:** Docker Compose (Postgres + Airflow)
@@ -174,7 +174,7 @@ On the very first run there is no watermark, so the script loads yesterday and t
 * State: `include/state/cfpb_state.json`
 * Tables: `include/data/warehouse.duckdb` (`silver.complaints` and the `gold.*` tables)
 
-Run the pipeline a second time. Ingestion creates a **new** bronze file and never moves the watermark backwards. If no new complaints were published in between, silver reports `new=0` and `dbt build` re-runs the gold models and data tests with the same row counts.
+Run the pipeline a second time. Ingestion creates a **new** bronze file and never moves the watermark backwards. If no new complaints were published in between, silver reports `new=0` and the gold tables are rebuilt with the same row counts.
 
 ## Example output
 
@@ -233,15 +233,15 @@ The smallest counts are at the end, because the newest days are not fully publis
 
 ## Data quality
 
-Data quality tests run via `dbt build --project-dir dbt --profiles-dir dbt` to validate silver and gold tables on every pipeline run:
+Data tests run via `dbt build --project-dir dbt --profiles-dir dbt`:
 
 * **`unique` and `not_null` on `complaint_id**`: ensures every complaint identifier is present and unique.
-* **Accepted values for `timely**`: verifies that `timely` contains only expected values (`Yes` / `No`).
-* **Gold-to-silver reconciliation**: checks that gold complaint counts reconcile against `silver.complaints`.
-* **Percentage range check**: ensures calculated percentages (such as timely response rates) stay between `0` and `100`.
-* **No-future-dates check**: verifies that complaint dates do not extend into the future.
+* **Accepted values for `timely**`: checks that `timely` contains only expected values (`Yes` / `No`).
+* **Gold-to-silver reconciliation**: verifies that gold complaint totals match `silver.complaints`.
+* **Percentage range check**: ensures timely response percentages stay between `0` and `100`.
+* **No-future-dates check**: checks that complaint dates do not contain future dates.
 
-When invalid data is injected (such as an unexpected `timely` value), `dbt build` catches it and fails the test:
+When invalid data is present, `dbt build` fails the test:
 
 ## Running the tests
 
@@ -250,7 +250,7 @@ python -m pytest -q
 
 ```
 
-The unit tests use temporary folders and fake data, so they never touch real data or the network. They cover:
+The tests use temporary folders and fake data, so they never touch real data or the network. They cover:
 
 * watermark save and load, and newest-date parsing
 * atomic bronze writes (no leftover temp files)
@@ -261,7 +261,7 @@ GitHub Actions runs the same tests on every push (see the badge at the top).
 
 ## Orchestration (Airflow)
 
-An Airflow DAG (`dags/cfpb_pipeline_dag.py`) runs the pipeline in order: `ingest` $\rightarrow$ `silver` $\rightarrow$ `dbt_build`. It has a daily schedule, `catchup=False`, and 2 retries on `ingest` and `silver` (`retries=0` on `dbt_build` so a failed data test fails immediately). Retries are safe because every step is idempotent.
+An Airflow DAG (`dags/cfpb_pipeline_dag.py`) runs the pipeline in order: `ingest >> silver >> dbt_build`. It has a daily schedule, `catchup=False`, and 2 retries per task (`retries=0` on `dbt_build`). Retries are safe because every step is idempotent.
 
 Airflow is installed in its own environment (`.venv-airflow`) because it pins many dependency versions, so it is not in `requirements.txt`.
 
@@ -301,7 +301,7 @@ Limitation: this runs locally in standalone mode, with a SQLite metadata databas
 * `size=1000` is not in the API's published definition, so it could stop working without notice.
 * The whole ingestion run is held in memory and written as one JSON file. This is fine for hundreds of thousands of rows but would need streaming to disk for much larger loads.
 * A corrupted state file currently raises an error instead of being treated as a first run. This is deliberate for now (fail loudly), and I may change it.
-* **Data tests cover silver and gold only:** Automated data quality tests cover silver and gold tables/models, not the raw bronze files.
+* **Data test coverage:** Data tests cover silver and gold, but not the raw bronze files.
 * **Local-only scheduler:** Orchestration runs via local Airflow standalone (SQLite metadata), and a GitHub Codespace stops when idle, so scheduled runs only execute while the environment is active.
 
 ## Roadmap
